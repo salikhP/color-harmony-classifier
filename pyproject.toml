@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "color-harmony-classifier"
+version = "0.1.0"
+description = "Geometric harmony classification of two or three sRGB colors in OKLCH"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["coloraide>=4,<8"]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.40,<2"]
+dev = ["pytest>=8,<10", "streamlit>=1.40,<2"]
+
+[project.scripts]
+color-harmony = "src.main:main"
+
+[tool.setuptools]
+packages = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
