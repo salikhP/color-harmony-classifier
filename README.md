@@ -1,6 +1,6 @@
 # Color Harmony Classifier
 
-Classify two or three sRGB colors as **Complementary**, **Analogous**, or **Triadic** using exact OKLCH hue angles.
+Classify two or three sRGB colors as **Complementary**, **Analogous**, or **Triadic** using hue angles from **OKLCH** or **HSL**.
 
 ## Quick start
 
@@ -13,14 +13,15 @@ python -m pip install -r requirements-dev.txt
 python -m streamlit run app.py
 ```
 
-Open [localhost:8501](http://localhost:8501), select two or three colors, and click **Analyze Harmony**.
+Open [localhost:8501](http://localhost:8501), choose a classification model, select two or three colors, and click **Analyze Harmony**.
 
+- **Classification model** switches between RGB → OKLCH and RGB → HSL; OKLCH is the default.
 - **How classification works** shows the processing steps and matching rules.
 - **Advanced settings** contains the gap tolerance control: 0–29.9°, in 0.1° steps; default 5°.
 - **Calculation details** shows measured angular gaps and each pattern's maximum gap error.
 - **Download JSON** exports the analysis.
 
-Changing tolerance immediately rechecks the last analyzed palette. Submit the form to apply new colors.
+Changing the model or tolerance immediately rechecks the last analyzed palette. Submit the form to apply new colors.
 
 Three independent switches in **Advanced settings** are off by default:
 
@@ -33,8 +34,10 @@ These switches only change the presentation. Overlays and nearest-pattern compar
 ## Classification rules
 
 ```text
-HEX / RGB → OKLCH → Hue angles → Circular gaps → Pattern matching
+HEX / RGB → OKLCH or HSL → Hue angles → Circular gaps → Pattern matching
 ```
+
+Both approaches use the same angular matching rules and tolerance. Hue angles differ between models, so the same palette can receive different classifications. For example, `#DC280C` has HSL Hue 8.08° and OKLCH Hue 31.33°.
 
 Hue angles are normalized to [0°, 360°) and sorted. Gaps are measured between adjacent hues, including the return from the last hue to the first. The gaps sum to 360°.
 
@@ -58,14 +61,29 @@ The entire palette is classified. A complementary pair within a three-color pale
 - The default 5° tolerance and the 30° Analogous template are explicit geometric definitions used by this project.
 - The API accepts `0 ≤ tolerance < 30°`. Zero requires an exact match, allowing `1e-9°` for floating-point noise.
 - Analogous checks the closing gap too. For [0°, 34°, 68°], the gaps are 34°, 34°, and 292°; the maximum error is 8°, so a 5° tolerance rejects it.
-- If any color has OKLCH chroma below `0.01` or undefined hue, the result is `cannot_classify`.
-- Lightness does not affect matching. Chroma is used only to check whether hue is defined. Calculations use unrounded angles.
+- OKLCH: hue is undefined when chroma `C < 0.01`.
+- HSL: hue is undefined when saturation `S < 0.01` (1%). These thresholds use different units and are separate engineering heuristics.
+- If any hue is undefined, the result is `cannot_classify`.
+- Lightness does not affect matching. Chroma or saturation is used only to check whether hue is defined. Calculations use unrounded angles.
 
 ### Hue wheel
 
 Squares retain the input HEX colors and sit at their exact hue angles on one shared radius. Two markers are joined by a line; three by a triangle. Identical hue angles overlap. Undefined hues are not plotted.
 
-The 12 sectors are visual guides and do not affect classification. The background uses fixed OKLCH lightness `L = 0.73` and the maximum in-gamut sRGB chroma for each hue. It does not depend on the input palette.
+The 12 sectors are visual guides and do not affect classification. The background follows the selected model: OKLCH uses fixed lightness `L = 0.73` and maximum in-gamut sRGB chroma; HSL uses `S = 100%`, `L = 50%`. The background does not depend on the input palette. The two lightness scales are not interchangeable.
+
+## Docker deployment
+
+```bash
+docker compose up -d --build --wait
+```
+
+Open [http://127.0.0.1:8502](http://127.0.0.1:8502) on the Docker host.
+See [deployment instructions](docs/deployment.md) for ports, updates, logs, and
+the Nginx/tunnel integration.
+For a Kubernetes homelab, use the [Kubernetes deployment guide](docs/kubernetes.md).
+The [image publishing guide](docs/images.md) explains the GitHub Actions build
+and how to select the resulting image in the homelab GitOps repository.
 
 ## Command line
 
@@ -73,7 +91,8 @@ From the project root, with the virtual environment activated:
 
 ```bash
 python -m src.main '#E74C3C' '#3498DB'
-python -m src.main '#DF8071' '#63B376' '#819AE9' --tolerance 5
+python -m src.main '#DF8071' '#63B376' '#819AE9' --color-model oklch --tolerance 5
+python -m src.main '#FF0000' '#00FF00' '#0000FF' --color-model hsl
 ```
 
 Output is JSON. Invalid input exits with code 2. `no_matching_pattern` and `cannot_classify` are analysis results, not input errors.
@@ -86,9 +105,13 @@ from src.harmony_classifier import classify_harmony
 
 result = analyze_harmony(
     ['#DF8071', '#63B376', '#819AE9'],
+    color_model="oklch",
     tolerance_degrees=5,
 )
 assert result['harmony_type'] == 'triadic'
+
+hsl_result = analyze_harmony(['#FF0000', '#00FF00', '#0000FF'], color_model='hsl')
+assert hsl_result['hues'] == [0.0, 120.0, 240.0]
 
 # Classify hue angles in degrees, not sector indices.
 classify_harmony([0, 180])          # 'complementary'
@@ -106,7 +129,9 @@ Alpha channels, CSS color names, and fractional RGB channels are rejected with `
 | Result field | Contents |
 | --- | --- |
 | `input_colors` | Normalized `#RRGGBB` values in input order |
-| `oklch` | L, C, H coordinates for each color |
+| `color_model` | Selected model: `oklch` or `hsl` |
+| `coordinates` | Selected-model coordinates for each color: L/C/H for OKLCH, H/S/L for HSL |
+| `oklch` or `hsl` | Alias for `coordinates`, present only for the selected model |
 | `hues` | Hue angles in degrees, or `None` |
 | `sectors` | Display-only indices from 0 to 11, or `None` |
 | `angular_gaps_degrees` | Clockwise gaps starting at the smallest hue, or `None` |
@@ -114,6 +139,8 @@ Alpha channels, CSS color names, and fractional RGB channels are rejected with `
 | `tolerance_degrees` | Applied tolerance |
 | `harmony_type` | `complementary`, `analogous`, `triadic`, `no_matching_pattern`, or `cannot_classify` |
 | `matches_pattern` | Whether a supported pattern matched |
+
+Hue is in degrees. HSL saturation and lightness are fractions from 0 to 1; the UI displays them as percentages.
 
 When hue is undefined, the result also includes `reason` and zero-based `undefined_color_indices`. Missing values are exported as JSON `null`.
 
@@ -130,7 +157,7 @@ python -m pip install '.[dev]'    # Include Streamlit and pytest
 | File | Purpose |
 | --- | --- |
 | `src/main.py` | Analysis pipeline and CLI |
-| `src/color_converter.py` | HEX/RGB validation and OKLCH conversion |
+| `src/color_converter.py` | HEX/RGB validation and OKLCH/HSL conversion |
 | `src/harmony_classifier.py` | Angular gaps, template errors, and classification |
 | `src/hue_mapper.py` | Display-sector mapping |
 | `src/hue_wheel.py` | SVG wheel and palette connections |
@@ -144,4 +171,4 @@ python -m pip install '.[dev]'    # Include Streamlit and pytest
 python -m pytest -q
 ```
 
-Tests cover tolerance boundaries, circular wraparound, rotation and permutation invariance, undefined hues, input validation, the CLI, wheel geometry, and Streamlit interactions.
+Tests cover tolerance boundaries, circular wraparound, rotation and permutation invariance, undefined hues, input validation, the CLI, wheel geometry, independent HSL conversion references, model switching, and Streamlit interactions.

@@ -96,3 +96,25 @@ def test_overlays_are_omitted_when_any_hue_is_undefined(colors):
 
     assert root.find(".//*[@id='angular-gaps']") is None
     assert root.find(".//*[@id='ideal-pattern']") is None
+
+
+@pytest.mark.parametrize("hue,expected", [
+    (0, "#ff0000"), (60, "#ffff00"), (120, "#00ff00"),
+    (180, "#00ffff"), (240, "#0000ff"), (300, "#ff00ff"),
+])
+def test_hsl_ring_matches_standard_hue_positions(hue, expected):
+    assert ring_color(hue, "hsl").convert("srgb").to_string(hex=True) == expected
+
+
+def test_hsl_wheel_uses_hsl_hues_and_labels_with_optional_overlays():
+    result = analyze_harmony(["#FF0000", "#00FF00", "#0000FF"], color_model="hsl")
+    svg = render_hue_wheel(result, show_gaps=True, ideal_pattern="triadic")
+    root = ET.fromstring(svg)
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    first_square = root.find(".//svg:g[svg:title]/svg:rect", ns)
+
+    assert float(first_square.attrib["x"]) + 14 == pytest.approx(300)
+    assert float(first_square.attrib["y"]) + 14 == pytest.approx(300 - MARKER_RADIUS)
+    assert "Hue · HSL" in svg
+    assert "OKLCH" not in svg
+    assert svg.count(">120.00°</text>") == 3

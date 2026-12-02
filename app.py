@@ -6,6 +6,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from src.color_converter import CONVERTERS
 from src.harmony_classifier import DEFAULT_TOLERANCE_DEGREES
 from src.hue_wheel import render_hue_wheel
 from src.main import analyze_harmony
@@ -60,7 +61,8 @@ def show_conclusion(result: dict, *, show_closest: bool = False) -> None:
         st.info(title)
         st.write(f"The hue angles do not match {checked_patterns} within the ±{tolerance:g}° tolerance.")
 
-    st.caption(f"Based on exact OKLCH hue angles, with a ±{tolerance:g}° tolerance per gap.")
+    model_label = result["color_model"].upper()
+    st.caption(f"Based on exact {model_label} hue angles, with a ±{tolerance:g}° tolerance per gap.")
 
     if show_closest:
         errors = result["pattern_deviations_degrees"]
@@ -104,7 +106,7 @@ def show_color_details(result: dict) -> None:
     color_details = zip(
         columns,
         result["input_colors"],
-        result["oklch"],
+        result["coordinates"],
         result["sectors"],
     )
 
@@ -123,9 +125,13 @@ def show_color_details(result: dict) -> None:
             hue_text = f"{coords['H']:.2f}°" if coords["H"] is not None else "—"
             sector_text = str(sector) if sector is not None else "—"
 
-            st.write(f"Hue: {hue_text}")
+            st.write(f"{result['color_model'].upper()} Hue: {hue_text}")
             st.write(f"Sector: {sector_text}")
-            st.caption(f"L: {coords['L']:.3f} · C: {coords['C']:.4f}")
+
+            if result["color_model"] == "hsl":
+                st.caption(f"S: {coords['S']:.1%} · L: {coords['L']:.1%}")
+            else:
+                st.caption(f"L: {coords['L']:.3f} · C: {coords['C']:.4f}")
 
 
 def show_result(
@@ -182,13 +188,23 @@ def show_result(
     )
 
 
-def show_rules(tolerance_degrees: float) -> None:
+def show_rules(tolerance_degrees: float, color_model: str) -> None:
     with st.expander("How classification works"):
         diagram_path = Path(__file__).resolve().parent / "assets" / "classification-flow.svg"
+        diagram = diagram_path.read_text()
 
-        st.image(str(diagram_path), width=600)
+        if color_model == "hsl":
+            diagram = diagram.replace("OKLCH", "HSL")
+            diagram = diagram.replace(
+                "Get lightness (L), chroma (C), and hue (H).",
+                "Get hue (H), saturation (S), and lightness (L).",
+            )
+            diagram = diagram.replace("chroma is sufficient", "saturation is sufficient")
+
+        st.image(diagram, width=600)
+        threshold = "OKLCH chroma" if color_model == "oklch" else "HSL saturation"
         st.caption(
-            "If any color has chroma below 0.01 or undefined hue, the result is Cannot classify. "
+            f"If any color has {threshold} below 0.01 or undefined hue, the result is Cannot classify. "
             "Classification uses exact hue angles; the 12 sectors are visual guides only."
         )
 
@@ -210,12 +226,18 @@ def show_rules(tolerance_degrees: float) -> None:
             },
         ])
 
+        ring_description = (
+            "The ring uses fixed OKLCH lightness L = 0.73 and the maximum in-gamut sRGB "
+            "chroma for each hue. "
+            if color_model == "oklch"
+            else "The HSL ring uses saturation S = 100% and lightness L = 50%. "
+        )
+
         st.caption(
             f"Every gap must be within ±{tolerance_degrees:g}° of its target. "
             "This tolerance is an engineering choice, not a universal harmony standard. "
             "All calculations use unrounded hue angles; sectors do not affect matching. "
-            "The ring uses fixed OKLCH lightness L = 0.73 and the maximum in-gamut sRGB "
-            "chroma for each hue. Its background is independent of your palette; "
+            f"{ring_description}Its background is independent of your palette; "
             "the squares retain your original HEX colors."
         )
 
@@ -224,7 +246,17 @@ def main() -> None:
     st.set_page_config(page_title="Color Harmony Analyzer", page_icon="🎨", layout="centered")
 
     st.title("Color Harmony Analyzer")
-    st.write("2 or 3 colors · OKLCH · Angular pattern matching")
+
+    color_model = st.radio(
+        "Classification model",
+        options=list(CONVERTERS),
+        format_func=str.upper,
+        horizontal=True,
+        key="color_model",
+        help="Switching models immediately rechecks the last analyzed palette using that model's hue angles.",
+    )
+
+    st.write(f"2 or 3 colors · {color_model.upper()} · Angular pattern matching")
     st.caption("Find the geometric pattern formed by your colors on the hue wheel.")
 
     # Outside the form so switching modes immediately changes the picker count.
@@ -284,7 +316,9 @@ def main() -> None:
         submitted = st.form_submit_button("Analyze Harmony", type="primary")
 
     if submitted:
-        st.session_state["analysis"] = analyze_harmony(colors, tolerance_degrees=tolerance)
+        st.session_state["analysis"] = analyze_harmony(
+            colors, color_model=color_model, tolerance_degrees=tolerance
+        )
 
     result = st.session_state.get("analysis")
 
@@ -294,8 +328,10 @@ def main() -> None:
         and "angular_gaps_degrees" in result
         and len(result["input_colors"]) == color_count
     ):
-        if result["tolerance_degrees"] != tolerance:
-            result = analyze_harmony(result["input_colors"], tolerance_degrees=tolerance)
+        if result["tolerance_degrees"] != tolerance or result.get("color_model") != color_model:
+            result = analyze_harmony(
+                result["input_colors"], color_model=color_model, tolerance_degrees=tolerance
+            )
             st.session_state["analysis"] = result
 
         ideal_pattern = None
@@ -319,7 +355,7 @@ def main() -> None:
     else:
         st.info("Choose your colors and click Analyze Harmony.")
 
-    show_rules(tolerance)
+    show_rules(tolerance, color_model)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+name: color-harmony
+
+services:
+  app:
+    build:
+      context: .
+    image: color-harmony-classifier:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${COLOR_PORT:-8502}:8501"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

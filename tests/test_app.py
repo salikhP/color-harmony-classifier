@@ -45,7 +45,7 @@ def test_default_palette_has_conclusion_and_named_patterns():
 def test_switch_modes_and_analyze_complementary_pair():
     app = AppTest.from_file(APP_PATH, default_timeout=15).run()
     app.button[0].click().run()
-    app.radio[0].set_value(2).run()
+    app.radio(key="color_count").set_value(2).run()
 
     assert not app.exception
     assert len(app.color_picker) == 2
@@ -62,7 +62,7 @@ def test_switch_modes_and_analyze_complementary_pair():
     assert "Complementary" in app.success[0].value
     assert len(app.session_state["analysis"]["input_colors"]) == 2
 
-    app.radio[0].set_value(3).run()
+    app.radio(key="color_count").set_value(3).run()
 
     assert len(app.color_picker) == 3
     assert not app.success
@@ -125,6 +125,7 @@ def test_optional_explanations_do_not_change_classification():
     assert all(not toggle.value for toggle in app.toggle)
     assert not any("Closest pattern:" in item.value for item in app.markdown)
 
+
     for toggle in app.toggle:
         toggle.set_value(True)
 
@@ -150,3 +151,43 @@ def test_optional_explanations_do_not_change_classification():
     assert not app.exception
     assert not app.selectbox
     assert not any("Closest pattern:" in item.value for item in app.markdown)
+
+
+def test_switching_color_models_rechecks_same_palette_and_preserves_options():
+    app = AppTest.from_file(APP_PATH, default_timeout=15).run()
+    colors = ["#FF0000", "#00FF00", "#0000FF"]
+
+    for picker, color in zip(app.color_picker, colors):
+        picker.set_value(color)
+
+    app.button[0].click().run()
+
+    assert app.info[0].value == "No matching pattern"
+
+    for toggle in app.toggle:
+        toggle.set_value(True)
+
+    app.run()
+    app.radio(key="color_model").set_value("hsl").run()
+
+    assert not app.exception
+    assert app.success[0].value == "Triadic"
+    assert app.session_state["analysis"]["color_model"] == "hsl"
+    assert app.session_state["analysis"]["input_colors"] == colors
+    assert all(toggle.value for toggle in app.toggle)
+    assert [picker.value.upper() for picker in app.color_picker] == colors
+
+    text = " ".join(element.value for element in app.markdown)
+    captions = " ".join(element.value for element in app.caption)
+
+    assert "HSL Hue: 0.00°" in text
+    assert "S: 100.0% · L: 50.0%" in captions
+    assert "exact HSL hue angles" in captions
+    assert "HSL saturation" in captions
+    assert "OKLCH" not in captions
+
+    app.radio(key="color_model").set_value("oklch").run()
+
+    assert not app.exception
+    assert app.info[0].value == "No matching pattern"
+    assert app.session_state["analysis"]["input_colors"] == colors

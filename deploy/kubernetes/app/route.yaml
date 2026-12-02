@@ -1,0 +1,37 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: color-harmony
+  namespace: color-harmony
+spec:
+  parentRefs:
+    - name: homelab
+      namespace: nginx-gateway
+      sectionName: http
+  hostnames:
+    - color.pernebek.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: color-harmony
+          port: 80
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: color-harmony
+  namespace: color-harmony
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: color-harmony
+  buffering:
+    disable: true
+  timeout:
+    connect: 5s
+    read: 3600s
+    send: 3600s

@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!requirements-docker.txt
+!app.py
+!src/
+!src/**
+!assets/
+!assets/**
+**/__pycache__/
+**/*.py[cod]

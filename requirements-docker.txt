@@ -1,0 +1,3 @@
+# Runtime versions tested for this deployment. Transitive dependencies are resolved by pip.
+coloraide==7.0
+streamlit==1.67.0

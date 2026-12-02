@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "color-harmony-classifier"
 version = "0.1.0"
-description = "Geometric harmony classification of two or three sRGB colors in OKLCH"
+description = "Geometric harmony classification of two or three sRGB colors using OKLCH or HSL"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["coloraide>=4,<8"]

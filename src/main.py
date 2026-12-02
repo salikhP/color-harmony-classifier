@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from .color_converter import ColorInput, normalize_color, rgb_to_oklch
+from .color_converter import CONVERTERS, ColorInput, normalize_color, validate_color_model
 from .harmony_classifier import (
     DEFAULT_TOLERANCE_DEGREES,
     circular_hue_gaps,
@@ -17,14 +17,17 @@ from .hue_mapper import hue_to_sector
 def analyze_harmony(
     colors: list[ColorInput],
     *,
+    color_model: str = "oklch",
     tolerance_degrees: float = DEFAULT_TOLERANCE_DEGREES,
 ) -> dict:
     """Analyze two or three HEX/RGB colors, returning a JSON-safe result.
 
-    Invalid inputs raise ValueError. Low-chroma palettes return cannot_classify,
+    Invalid inputs raise ValueError. Undefined hues return cannot_classify,
     with null hue/sector for each affected color and a human-readable reason.
+    The chosen color model supplies hue angles to the shared geometric matcher.
     """
     validate_tolerance(tolerance_degrees)
+    validate_color_model(color_model)
 
     if not isinstance(colors, (list, tuple)) or len(colors) not in (2, 3):
         raise ValueError("Expected two or three HEX/RGB colors")
@@ -37,9 +40,10 @@ def analyze_harmony(
         except ValueError as error:
             raise ValueError(f"Color {index}: {error}") from error
 
-    oklch = [rgb_to_oklch(color) for color in normalized]
+    convert = CONVERTERS[color_model]
+    coordinates = [convert(color) for color in normalized]
 
-    hues = [color["H"] for color in oklch]
+    hues = [color["H"] for color in coordinates]
 
     sectors = [hue_to_sector(hue) if hue is not None else None for hue in hues]
 
@@ -56,7 +60,9 @@ def analyze_harmony(
 
     result = {
         "input_colors": normalized,
-        "oklch": oklch,
+        "color_model": color_model,
+        "coordinates": coordinates,
+        color_model: coordinates,
         "hues": hues,
         "sectors": sectors,
         "harmony_type": harmony,
@@ -68,8 +74,9 @@ def analyze_harmony(
 
     if undefined:
         result["undefined_color_indices"] = undefined
+        threshold = "OKLCH chroma" if color_model == "oklch" else "HSL saturation"
         result["reason"] = (
-            "Hue is undefined or chroma is below 0.01 for color(s): "
+            f"Hue is undefined or {threshold} is below 0.01 for color(s): "
             + ", ".join(str(index + 1) for index in undefined)
         )
 
@@ -87,6 +94,13 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--color-model",
+        choices=tuple(CONVERTERS),
+        default="oklch",
+        help="Model used for hue conversion and classification (default: oklch)",
+    )
+
+    parser.add_argument(
         "--tolerance",
         type=float,
         default=DEFAULT_TOLERANCE_DEGREES,
@@ -97,7 +111,11 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        result = analyze_harmony(args.colors, tolerance_degrees=args.tolerance)
+        result = analyze_harmony(
+            args.colors,
+            color_model=args.color_model,
+            tolerance_degrees=args.tolerance,
+        )
     except ValueError as error:
         parser.error(str(error))
 

@@ -1,4 +1,4 @@
-"""Strict opaque sRGB input validation and ColorAide OKLCH conversion."""
+"""Strict opaque sRGB validation and OKLCH / HSL conversion."""
 
 import math
 import re
@@ -8,6 +8,7 @@ from coloraide import Color
 
 ColorInput: TypeAlias = str | tuple[int, int, int] | list[int]
 CHROMA_THRESHOLD = 0.01
+SATURATION_THRESHOLD = 0.01
 
 _HEX = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\Z")
 
@@ -43,3 +44,29 @@ def rgb_to_oklch(hex_color: ColorInput) -> dict[str, float | None]:
         "C": chroma,
         "H": hue % 360 if chroma >= CHROMA_THRESHOLD and math.isfinite(hue) else None,
     }
+
+
+def rgb_to_hsl(hex_color: ColorInput) -> dict[str, float | None]:
+    """Convert sRGB to HSL; S/L are fractions and H is an angle in degrees.
+
+    Treat S < 0.01 or nonfinite hue as undefined. This saturation cutoff is
+    an engineering heuristic in HSL units, separate from OKLCH chroma.
+    """
+    hue, saturation, lightness = Color(normalize_color(hex_color)).convert("hsl").coords()
+
+    return {
+        "H": hue % 360 if saturation >= SATURATION_THRESHOLD and math.isfinite(hue) else None,
+        "S": saturation,
+        "L": lightness,
+    }
+
+
+CONVERTERS = {
+    "oklch": rgb_to_oklch,
+    "hsl": rgb_to_hsl,
+}
+
+
+def validate_color_model(color_model: str) -> None:
+    if not isinstance(color_model, str) or color_model not in CONVERTERS:
+        raise ValueError("Color model must be 'oklch' or 'hsl'")

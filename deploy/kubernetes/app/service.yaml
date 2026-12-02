@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: color-harmony
+  namespace: color-harmony
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: color-harmony
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

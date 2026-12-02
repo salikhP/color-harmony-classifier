@@ -1,0 +1,94 @@
+name: Test and publish container
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Run tests with the container dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements-docker.txt -r requirements-dev.txt
+          .venv/bin/python -m pytest -q
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Choose the image reference
+        id: image
+        shell: bash
+        run: |
+          echo "reference=ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build for the homelab nodes
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$IMAGE" .
+
+      - name: Check container startup
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: |
+          trap 'docker logs classifier-smoke; docker rm -f classifier-smoke' EXIT
+          docker run --detach --name classifier-smoke \
+            --publish 127.0.0.1:8501:8501 "$IMAGE"
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 3 \
+              http://127.0.0.1:8501/_stcore/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish the tested image
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: |
+          docker push "$IMAGE"
+          {
+            echo '### Published image'
+            echo "$IMAGE"
+            echo
+            echo 'Use the digest shown in the push output to pin the homelab deployment.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clear registry credentials
+        if: always()
+        run: docker logout ghcr.io

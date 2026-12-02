@@ -1,0 +1,12 @@
+# Shared controller and data plane for all homelab HTTP applications.
+nginxGateway:
+  gatewayClassName: nginx
+
+nginx:
+  service:
+    type: NodePort
+    # The SSH target node can forward to a gateway pod on a different node.
+    externalTrafficPolicy: Cluster
+    nodePorts:
+      - port: 30081
+        listenerPort: 80

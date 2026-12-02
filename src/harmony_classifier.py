@@ -1,4 +1,4 @@
-"""Classify exact OKLCH hue angles using explicit angular tolerances."""
+"""Classify exact hue angles using explicit angular tolerances."""
 
 import math
 from numbers import Real

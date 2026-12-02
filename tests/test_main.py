@@ -135,3 +135,45 @@ def test_cli_tolerance_is_reported_and_changes_classification():
     assert json.loads(default.stdout)["harmony_type"] == "triadic"
     assert json.loads(strict.stdout)["harmony_type"] == "no_matching_pattern"
     assert invalid.returncode == 2
+
+
+def test_hsl_and_oklch_classifiers_use_their_own_hues():
+    colors = ["#FF0000", "#00FF00", "#0000FF"]
+    hsl = analyze_harmony(colors, color_model="hsl")
+    oklch = analyze_harmony(colors)
+
+    assert hsl["color_model"] == "hsl"
+    assert hsl["coordinates"] == hsl["hsl"]
+    assert "oklch" not in hsl
+    assert hsl["hues"] == pytest.approx([0, 120, 240])
+    assert hsl["harmony_type"] == "triadic"
+    assert oklch["color_model"] == "oklch"
+    assert oklch["coordinates"] == oklch["oklch"]
+    assert oklch["harmony_type"] == "no_matching_pattern"
+
+
+@pytest.mark.parametrize("colors,expected", [
+    (["#F00", "#0FF"], "complementary"),
+    (["#F00", "#FF8000"], "analogous"),
+    (["#F00", "#FF8000", "#FF0"], "analogous"),
+    (["#FFF", "#F00"], "cannot_classify"),
+])
+def test_hsl_pipeline_results(colors, expected):
+    result = analyze_harmony(colors, color_model="hsl")
+
+    assert result["harmony_type"] == expected
+    json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("model", ["rgb", "HSL", None, [], 1])
+def test_unknown_model_is_rejected(model):
+    with pytest.raises(ValueError, match="Color model"):
+        analyze_harmony(["#F00", "#0FF"], color_model=model)
+
+
+def test_cli_color_model():
+    command = [sys.executable, "-m", "src.main", "#F00", "#0F0", "#00F"]
+    result = subprocess.run(command + ["--color-model", "hsl"], capture_output=True, text=True, check=True)
+
+    assert json.loads(result.stdout)["color_model"] == "hsl"
+    assert json.loads(result.stdout)["harmony_type"] == "triadic"

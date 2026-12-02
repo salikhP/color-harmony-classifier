@@ -1,11 +1,11 @@
-"""SVG visualization of OKLCH hue sectors and the analyzed palette."""
+"""SVG hue wheels in the selected color model, with optional overlays."""
 
 import math
 from functools import lru_cache
 
 from coloraide import Color
 
-from .color_converter import normalize_color
+from .color_converter import normalize_color, validate_color_model
 from .pattern_geometry import fit_ideal_pattern
 
 RING_LIGHTNESS = 0.73
@@ -13,12 +13,17 @@ CHROMA_SEARCH_STEPS = 24
 MARKER_RADIUS = (158 + 205) / 2
 
 
-def ring_color(hue: float) -> Color:
-    """Find the sRGB chroma boundary at a fixed OKLCH lightness and hue.
+def ring_color(hue: float, color_model: str = "oklch") -> Color:
+    """Return a background color at this hue in the selected model.
 
-    Binary search keeps the lower bound inside sRGB, so no clipping or
-    hue-changing gamut mapping is needed for the resulting color.
+    HSL uses S=1 and L=0.5. OKLCH uses a fixed lightness and binary search
+    for the sRGB chroma boundary, without clipping or hue-changing mapping.
     """
+    validate_color_model(color_model)
+
+    if color_model == "hsl":
+        return Color("hsl", [hue, 1.0, 0.5])
+
     minimum_chroma = 0.0
     maximum_chroma = 1.0
 
@@ -34,11 +39,11 @@ def ring_color(hue: float) -> Color:
     return Color("oklch", [RING_LIGHTNESS, minimum_chroma, hue])
 
 
-@lru_cache(maxsize=1)
-def _ring_colors() -> tuple[str, ...]:
+@lru_cache(maxsize=2)
+def _ring_colors(color_model: str = "oklch") -> tuple[str, ...]:
     """Cache the fixed background independently of the submitted palette."""
     return tuple(
-        ring_color(hue + 0.5).convert("srgb").to_string(hex=True, fit=False)
+        ring_color(hue + 0.5, color_model).convert("srgb").to_string(hex=True, fit=False)
         for hue in range(360)
     )
 
@@ -123,19 +128,22 @@ def render_hue_wheel(
     show_gaps: bool = False,
     ideal_pattern: str | None = None,
 ) -> str:
-    """Draw the sRGB chroma boundary of OKLCH hue, with exact-angle markers.
+    """Draw the selected model's hue wheel, with exact-angle markers.
 
     Hue increases clockwise from the top. All markers share the mid-ring
     radius, so only their angle changes with the submitted color.
     """
+    color_model = result["color_model"]
+    model_label = color_model.upper()
+
     svg = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" '
-        'role="img" aria-label="OKLCH hue wheel: 12 sectors and selected colors">',
+        f'role="img" aria-label="{model_label} hue wheel: 12 sectors and selected colors">',
         '<rect width="600" height="600" rx="24" fill="#F8FAFC"/>',
         '<g font-family="Arial, sans-serif" text-anchor="middle">',
     ]
 
-    for hue, fill in enumerate(_ring_colors()):
+    for hue, fill in enumerate(_ring_colors(color_model)):
         # Small overlap prevents seams between adjacent wedges at screen resolution.
         p1, p2 = _point(hue, 205), _point(hue + 1.2, 205)
         p3, p4 = _point(hue + 1.2, 158), _point(hue, 158)
@@ -187,18 +195,21 @@ def render_hue_wheel(
     # Keep the center clear: a complementary connection passes through it.
     svg.append(
         '<text x="300" y="581" font-size="17" fill="#64748B">'
-        'Hue · OKLCH · 12 sectors of 30°</text>'
+        f'Hue · {model_label} · 12 sectors of 30°</text>'
     )
 
-    for index, (color, hue, coords) in enumerate(
-        zip(result["input_colors"], result["hues"], result["oklch"]), start=1
+    for index, (color, hue) in enumerate(
+        zip(result["input_colors"], result["hues"]), start=1
     ):
         if hue is None:
             continue
 
         color = normalize_color(color)
         x, y = _point(hue, MARKER_RADIUS)
-        text_color = "#111827" if coords["L"] > 0.7 else "#FFFFFF"
+        luminance = Color(color).luminance()
+        dark_contrast = (luminance + 0.05) / 0.05
+        light_contrast = 1.05 / (luminance + 0.05)
+        text_color = "#000000" if dark_contrast > light_contrast else "#FFFFFF"
 
         svg.extend([
             f'<g><title>Color {index}: {color}, Hue {hue:.2f}°</title>',
